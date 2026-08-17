@@ -20,7 +20,7 @@ export const Seek: FC<SeekProps> = ({ anchor, id }) => {
 
   const handleJob = async () => {
     const { element } = anchor;
-    const exists = element.querySelector('[data-automation="advertiser-name"]');
+    const exists = element.querySelector('[data-automation="advertiserName"]');
 
     // Handle job
     if (exists) {
