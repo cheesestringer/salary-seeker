@@ -36,7 +36,7 @@ export const getStyle: PlasmoGetStyle = () => {
 };
 
 export const getInlineAnchor: PlasmoGetInlineAnchor = async () => {
-  const element = document.querySelector('[data-automation="advertiser-name"]')?.parentElement?.parentElement;
+  const element = document.querySelector('[data-automation="advertiserName"]')?.parentElement?.parentElement;
   return {
     element: element,
     insertPosition: 'afterend'
