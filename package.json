@@ -25,6 +25,7 @@
     "typescript": "5.3.3"
   },
   "manifest": {
+    "permissions": [],
     "browser_specific_settings": {
       "gecko": {
         "id": "{33001643-9e70-4228-93a8-5614e78f7752}"

@@ -17,18 +17,6 @@ export const getMiddle = (lower: number, upper: number) => {
   return Math.round((lower + upper) / 2);
 };
 
-export const buggerAllChange = (first: number, second: number) => {
-  return (first / second) * 100 > 99.6;
-};
-
-export const roundUp = (value: number) => {
-  return Math.round(value / 1000) * 1000;
-};
-
-export const roundDown = (value: number) => {
-  return Math.floor(value / 1000) * 1000;
-};
-
 export const isNewZealand = (value: string): boolean => {
   const lowered = value.toLocaleLowerCase();
   return lowered.includes(seekNewZealand) || lowered.includes(seekNewZealandSubDomain);
