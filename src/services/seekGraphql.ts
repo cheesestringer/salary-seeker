@@ -4,6 +4,16 @@ import type { JobSearchFilters, SearchContext, SeekGraphQLResponse, SeekJob, See
 
 const graphqlUrl = `${window.location.origin}/graphql`;
 const toSeekAnnualSalary = (salary: number | null) => (salary === null ? null : `${salary}y`);
+const searchPageSize = 32;
+const maxSearchPages = 100;
+
+export class SeekGraphQLError extends Error {
+  constructor(readonly status: number) {
+    super(`Unsuccessful SEEK GraphQL response: ${status}`);
+    this.name = 'SeekGraphQLError';
+  }
+}
+
 const jobSearchQuery = `
   query JobSearchV7Shadow($params: JobSearchV7QueryInput!) {
     jobSearchV7(params: $params) {
@@ -26,11 +36,65 @@ const jobSearchQuery = `
       }
     }
   }
-`;
+`.trim();
 
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-  return typeof value === 'object' && value !== null;
-};
+export interface SeekSearchPageResult {
+  page: number;
+  resultCount: number;
+  jobs: Array<Pick<SeekJob, 'id' | 'title'>>;
+}
+
+export interface SeekSearchFilterSummary {
+  text: string;
+  where: string | null;
+  advertiserId: string | null;
+  organisationId: string | null;
+  organisationName: string | null;
+  salaryMin: string | null;
+  salaryMax: string | null;
+}
+
+export interface SeekSearchAttemptSummary {
+  filters: SeekSearchFilterSummary;
+  pagesSearched: number;
+  pageResults: SeekSearchPageResult[];
+}
+
+export interface SeekJobNotFoundDiagnostics {
+  jobId: string;
+  title: string;
+  attempts: SeekSearchAttemptSummary[];
+}
+
+export class SeekJobNotFoundError extends Error {
+  constructor(readonly diagnostics: SeekJobNotFoundDiagnostics) {
+    super(`Failed to find job ${diagnostics.jobId} in SEEK search results.`);
+    this.name = 'SeekJobNotFoundError';
+  }
+}
+
+interface SearchAttempt {
+  filters: JobSearchFilters;
+  pagesSearched: number;
+  pageResults: SeekSearchPageResult[];
+  job?: SeekJob;
+}
+
+const describeFilters = (filters: JobSearchFilters, context: SearchContext): SeekSearchFilterSummary => ({
+  text: filters.title,
+  where: context.country === 'NZ' ? newZealandQueryWhere : null,
+  advertiserId: filters.advertiserId ?? null,
+  organisationId: null,
+  organisationName: null,
+  salaryMin: toSeekAnnualSalary(filters.salaryMin ?? null),
+  salaryMax: toSeekAnnualSalary(filters.salaryMax ?? null)
+});
+
+const describeAttempt = (attempt: SearchAttempt, context: SearchContext): SeekSearchAttemptSummary => ({
+  filters: describeFilters(attempt.filters, context),
+  pagesSearched: attempt.pagesSearched,
+  pageResults: attempt.pageResults
+});
 
 const createSearchContext = (): SearchContext => {
   const isNZ = isNewZealand(window.location.hostname);
@@ -42,7 +106,7 @@ const createSearchContext = (): SearchContext => {
   };
 };
 
-const searchJobs = async (filters: JobSearchFilters, context: SearchContext, signal: AbortSignal): Promise<SeekJob[]> => {
+const searchJobs = async (filters: JobSearchFilters, context: SearchContext, page: number, signal: AbortSignal): Promise<SeekJob[]> => {
   const { title, advertiserId = null, salaryMin = null, salaryMax = null } = filters;
   const requestId = crypto.randomUUID();
   const requestBody = {
@@ -84,8 +148,8 @@ const searchJobs = async (filters: JobSearchFilters, context: SearchContext, sig
         responseConfig: {
           results: ['jobs'],
           representations: ['uiV1'],
-          page: 1,
-          pageSize: 32,
+          page,
+          pageSize: searchPageSize,
           enrichment: {
             facets: null,
             suggestions: ['locationV1', 'queryParamLabelsV1', 'sabFilterV1', 'indigenousFilterV1', 'organisationV1', 'relatedSearchesV1'],
@@ -110,14 +174,14 @@ const searchJobs = async (filters: JobSearchFilters, context: SearchContext, sig
       'seek-request-country': context.country,
       'x-request-id': requestId,
       'x-seek-ec-sessionid': context.sessionId,
-      'x-seek-ec-visitorid': context.sessionId,
+      'x-seek-ec-visitorid': context.visitorId,
       'x-seek-site': 'chalice'
     },
     body: JSON.stringify(requestBody)
   });
 
   if (!response.ok) {
-    throw new Error(`Unsuccessful SEEK GraphQL response: ${response.status}`);
+    throw new SeekGraphQLError(response.status);
   }
 
   const result: SeekGraphQLResponse = await response.json();
@@ -131,37 +195,82 @@ const searchJobs = async (filters: JobSearchFilters, context: SearchContext, sig
   }
 
   const searchToken = result.data?.jobSearchV7?.context?.searchToken;
-  if (searchToken) {
-    context.searchToken = searchToken;
-  } else if (!context.searchToken) {
-    throw new Error('SEEK GraphQL response is missing the search token.');
-  }
+  context.searchToken = searchToken;
 
   return jobs;
+};
+
+const findJobInSearchResults = async (filters: JobSearchFilters, jobId: string, context: SearchContext, signal: AbortSignal): Promise<SearchAttempt> => {
+  const seenPages = new Set<string>();
+  const pageResults: SeekSearchPageResult[] = [];
+  context.searchToken = undefined;
+
+  for (let page = 1; page <= maxSearchPages; page++) {
+    const jobs = await searchJobs(filters, context, page, signal);
+    pageResults.push({
+      page,
+      resultCount: jobs.length,
+      jobs: jobs.slice(0, 5).map(({ id, title }) => ({ id, title }))
+    });
+
+    const job = jobs.find(result => result.id === jobId);
+    if (job) {
+      return { filters, pagesSearched: page, pageResults, job };
+    }
+
+    if (jobs.length < searchPageSize) {
+      return { filters, pagesSearched: page, pageResults };
+    }
+
+    if (!context.searchToken) {
+      const attempt = { filters, pagesSearched: page, pageResults };
+      throw new Error(`SEEK search response omitted the pagination token for job ${jobId}; ${JSON.stringify(describeAttempt(attempt, context))}`);
+    }
+
+    const pageIds = jobs.map(result => result.id).join(',');
+    if (seenPages.has(pageIds)) {
+      const attempt = { filters, pagesSearched: page, pageResults };
+      throw new Error(`SEEK search pagination returned duplicate pages for job ${jobId}; ${JSON.stringify(describeAttempt(attempt, context))}`);
+    }
+    seenPages.add(pageIds);
+  }
+
+  const attempt = { filters, pagesSearched: maxSearchPages, pageResults };
+  throw new Error(`SEEK search results exceeded ${maxSearchPages} pages for job ${jobId}; ${JSON.stringify(describeAttempt(attempt, context))}`);
 };
 
 export const createSeekJobSearchApi = (): SeekJobSearchApi => {
   const context = createSearchContext();
 
   return {
-    async findJob(jobId, title, signal) {
-      const jobs = await searchJobs({ title }, context, signal);
-      const job = jobs.find(result => result.id === jobId);
+    async findJob(jobId, title, companyName, signal) {
+      const trimmedCompanyName = companyName?.trim();
+      const searchTexts = Array.from(new Set([trimmedCompanyName ? `${title} ${trimmedCompanyName}` : title, title]));
+      const attempts: SearchAttempt[] = [];
 
-      if (!job) {
-        throw new Error(`Failed to find job ${jobId} in SEEK search results.`);
+      for (const searchText of searchTexts) {
+        const attempt = await findJobInSearchResults({ title: searchText }, jobId, context, signal);
+        attempts.push(attempt);
+
+        if (attempt.job) {
+          return {
+            title: attempt.job.title,
+            advertiserId: attempt.job.advertiser?.id ?? null,
+            salary: attempt.job.salary
+          };
+        }
       }
 
-      return {
-        title: job.title,
-        advertiserId: job.advertiser?.id ?? null,
-        salary: job.salary
-      };
+      throw new SeekJobNotFoundError({
+        jobId,
+        title,
+        attempts: attempts.map(attempt => describeAttempt(attempt, context))
+      });
     },
 
     async containsJobInSalaryRange(jobId, title, advertiserId, min, max, signal) {
-      const jobs = await searchJobs({ title, advertiserId, salaryMin: min, salaryMax: max }, context, signal);
-      return jobs.some(job => job.id === jobId);
+      const attempt = await findJobInSearchResults({ title, advertiserId, salaryMin: min, salaryMax: max }, jobId, context, signal);
+      return Boolean(attempt.job);
     }
   };
 };

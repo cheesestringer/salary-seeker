@@ -51,6 +51,6 @@ export interface SeekGraphQLResponse {
 }
 
 export interface SeekJobSearchApi {
-  findJob(jobId: string, title: string, signal: AbortSignal): Promise<SeekJobDetails>;
+  findJob(jobId: string, title: string, companyName: string | undefined, signal: AbortSignal): Promise<SeekJobDetails>;
   containsJobInSalaryRange(jobId: string, title: string, advertiserId: string | null, min: number, max: number, signal: AbortSignal): Promise<boolean>;
 }

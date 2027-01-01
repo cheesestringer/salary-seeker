@@ -124,14 +124,14 @@ const getJobId = (href: string) => {
   }
 };
 
-export const getPrice = async (href: string, title: string, signal: AbortSignal): Promise<SalaryResult | null> => {
+export const getPrice = async (href: string, title: string, companyName: string | undefined, signal: AbortSignal): Promise<SalaryResult | null> => {
   const jobId = getJobId(href);
   if (!jobId) {
     return null;
   }
 
   const api = createSeekJobSearchApi();
-  const job = await api.findJob(jobId, title, signal);
+  const job = await api.findJob(jobId, title, companyName, signal);
   const advertised =
     job.salary?.period === 'annual' &&
     typeof job.salary.min === 'number' &&

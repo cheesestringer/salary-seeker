@@ -4,6 +4,7 @@ import { useEffect, useState, type FC } from 'react';
 import { getRangeFormat } from '~common';
 import { salarySeeker, seeking } from '~constants';
 import { getPrice, type SalaryRange, type SalaryResult } from '~services/salaryService';
+import { SeekGraphQLError, SeekJobNotFoundError } from '~services/seekGraphql';
 
 interface SeekProps extends PlasmoCSUIProps {
   id?: string;
@@ -33,56 +34,74 @@ const getSalaryDisplay = (salary: SalaryResult) => {
 export const Seek: FC<SeekProps> = ({ anchor, id }) => {
   const [message, setMessage] = useState('');
   const [salary, setSalary] = useState<SalaryResult | null>(null);
-  const controller = new AbortController();
 
   useEffect(() => {
-    handleJob();
-  }, []);
+    const controller = new AbortController();
+    let observer: IntersectionObserver | undefined;
 
-  const handleJob = async () => {
+    const getJobPrice = async (href: string, title?: string, companyName?: string) => {
+      try {
+        if (!title) {
+          throw new Error('Failed to find job title.');
+        }
+
+        const result = await getPrice(href, title, companyName, controller.signal);
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        if (!result) {
+          throw new Error('No salary information found.');
+        }
+
+        setSalary(result);
+      } catch (error) {
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        if (error instanceof SeekJobNotFoundError) {
+          console.error('[Salary Seeker] Job lookup diagnostics.', error.diagnostics);
+        } else {
+          console.error('[Salary Seeker] Failed to get job salary.', error);
+        }
+        setMessage(
+          error instanceof SeekJobNotFoundError
+            ? 'Not available yet'
+            : error instanceof SeekGraphQLError && error.status === 429
+              ? 'SEEK is temporarily limiting requests. Please try again shortly.'
+              : 'Failed to get price 😵'
+        );
+      }
+    };
+
     const { element } = anchor;
     const exists = element.querySelector('[data-automation="advertiser-name"]');
-    const titleElement = exists ? document.querySelector('h1') : element.closest('article')?.querySelector('[data-automation="jobTitle"]');
+    const article = element.closest('article');
+    const titleElement = exists ? document.querySelector('h1') : article?.querySelector('[data-automation="jobTitle"]');
     const title = titleElement?.textContent?.trim();
+    const companyName = exists?.textContent?.trim() || article?.querySelector('[data-automation="jobCompany"]')?.textContent?.trim();
 
-    // Handle job
     if (exists) {
-      getJobPrice(window.location.href, title);
-      return;
-    }
-
-    // Handle list job
-    if (id) {
-      const observer = new IntersectionObserver(async entries => {
+      void getJobPrice(window.location.href, title, companyName);
+    } else if (id) {
+      observer = new IntersectionObserver(entries => {
         for (const entry of entries) {
           if (entry.isIntersecting) {
-            observer.disconnect();
-            getJobPrice(`${window.location.origin}/job/${id}`, title);
+            observer?.disconnect();
+            void getJobPrice(`${window.location.origin}/job/${id}`, title, companyName);
           }
         }
       });
 
       observer.observe(anchor.element);
     }
-  };
 
-  const getJobPrice = async (href: string, title?: string) => {
-    try {
-      if (!title) {
-        throw new Error('Failed to find job title.');
-      }
-
-      const result = await getPrice(href, title, controller.signal);
-      if (!result) {
-        throw new Error('No salary information found.');
-      }
-
-      setSalary(result);
-    } catch (error) {
-      console.log(error);
-      setMessage('Failed to get price 😵');
-    }
-  };
+    return () => {
+      controller.abort();
+      observer?.disconnect();
+    };
+  }, [anchor, id]);
 
   const salaryDisplay = salary ? getSalaryDisplay(salary) : undefined;
 
