@@ -21,8 +21,8 @@ const getSalaryDisplay = (salary: SalaryResult) => {
       : undefined;
   const range: SalaryRange | undefined = overlap && overlap.min <= overlap.max ? overlap : advertised ?? seekSearchRange;
   const details = [
-    advertised && `Advertised: ${getRangeFormat(advertised.min, advertised.max)}`,
-    seekSearchRange && `SEEK search range: ${getRangeFormat(seekSearchRange.min, seekSearchRange.max)}`,
+    advertised && `Company range: ${getRangeFormat(advertised.min, advertised.max)}`,
+    seekSearchRange && `Seek range: ${getRangeFormat(seekSearchRange.min, seekSearchRange.max)}`,
     advertised && seekSearchRange && overlap && overlap.min > overlap.max ? 'Ranges do not overlap; showing the advertised range.' : undefined
   ]
     .filter(Boolean)
@@ -78,7 +78,9 @@ export const Seek: FC<SeekProps> = ({ anchor, id }) => {
     const { element } = anchor;
     const exists = element.querySelector('[data-automation="advertiser-name"]');
     const article = element.closest('article');
-    const titleElement = exists ? document.querySelector('h1') : article?.querySelector('[data-automation="jobTitle"]');
+    const titleElement = exists
+      ? document.querySelector('[data-automation="job-detail-title"]')
+      : article?.querySelector('[data-automation="jobTitle"]');
     const title = titleElement?.textContent?.trim();
     const companyName = exists?.textContent?.trim() || article?.querySelector('[data-automation="jobCompany"]')?.textContent?.trim();
 

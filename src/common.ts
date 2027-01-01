@@ -9,6 +9,10 @@ export const toCurrencyFormat = (value: number, locale = 'en-AU', currency = 'AU
 };
 
 export const getRangeFormat = (min: number, max: number) => {
+  if (min > 0 && min === max) {
+    return toCurrencyFormat(max);
+  }
+
   const minimum = min ? `${toCurrencyFormat(min)} -` : 'Up to';
   return `${minimum} ${toCurrencyFormat(max)}`;
 };
