@@ -4,7 +4,7 @@ import type { JobSearchFilters, SearchContext, SeekGraphQLResponse, SeekJob, See
 
 const graphqlUrl = `${window.location.origin}/graphql`;
 const toSeekAnnualSalary = (salary: number | null) => (salary === null ? null : `${salary}y`);
-const searchPageSize = 32;
+const searchPageSize = 256;
 const maxSearchPages = 100;
 
 export class SeekGraphQLError extends Error {
