@@ -1,5 +1,5 @@
 import { getMiddle, isDevelopment } from '~common';
-import { maxRequests } from '~constants';
+import { annualSalaryPeriod, maxRequests } from '~constants';
 import { createSeekJobSearchApi } from '~services/seekGraphql';
 import type { SeekJobSearchApi } from '~services/seekGraphql.types';
 
@@ -20,6 +20,7 @@ interface SalarySearch {
 export interface SalaryRange {
   min: number;
   max: number;
+  period: string;
 }
 
 export interface SalaryResult {
@@ -132,16 +133,22 @@ export const getPrice = async (href: string, title: string, companyName: string 
 
   const api = createSeekJobSearchApi();
   const job = await api.findJob(jobId, title, companyName, signal);
+  const salary = job.salary;
   const advertised =
-    job.salary?.period === 'annual' &&
-    typeof job.salary.min === 'number' &&
-    typeof job.salary.max === 'number' &&
-    Number.isFinite(job.salary.min) &&
-    Number.isFinite(job.salary.max) &&
-    job.salary.min >= 0 &&
-    job.salary.max >= job.salary.min
-      ? { min: job.salary.min, max: job.salary.max }
+    salary &&
+    salary.period &&
+    typeof salary.min === 'number' &&
+    typeof salary.max === 'number' &&
+    Number.isFinite(salary.min) &&
+    Number.isFinite(salary.max) &&
+    salary.min >= 0 &&
+    salary.max >= salary.min
+      ? { min: salary.min, max: salary.max, period: salary.period }
       : undefined;
+
+  if (advertised && advertised.period !== annualSalaryPeriod) {
+    return { advertised };
+  }
 
   const search: SalarySearch = {
     jobId,
@@ -172,7 +179,7 @@ export const getPrice = async (href: string, title: string, companyName: string 
   if (minSalary >= 0 && maxSalary >= 0) {
     return {
       advertised,
-      seekSearchRange: { min: minSalary, max: maxSalary }
+      seekSearchRange: { min: minSalary, max: maxSalary, period: annualSalaryPeriod }
     };
   }
 

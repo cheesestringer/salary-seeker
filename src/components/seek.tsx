@@ -2,7 +2,7 @@ import logo from 'data-base64:../../assets/logo.svg';
 import type { PlasmoCSUIProps } from 'plasmo';
 import { useEffect, useState, type FC } from 'react';
 import { getRangeFormat } from '~common';
-import { salarySeeker, seeking } from '~constants';
+import { annualSalaryPeriod, salarySeeker, seeking } from '~constants';
 import { getPrice, type SalaryRange, type SalaryResult } from '~services/salaryService';
 import { SeekGraphQLError, SeekJobNotFoundError } from '~services/seekGraphql';
 
@@ -10,19 +10,31 @@ interface SeekProps extends PlasmoCSUIProps {
   id?: string;
 }
 
+const salaryPeriodLabels: Record<string, string> = {
+  hourly: 'per hour',
+  monthly: 'per month'
+};
+
+const formatSalaryRange = (range: SalaryRange) => {
+  const formattedRange = getRangeFormat(range.min, range.max);
+  const periodLabel = salaryPeriodLabels[range.period] ?? (range.period === annualSalaryPeriod ? '' : `(${range.period})`);
+  return periodLabel ? `${formattedRange} ${periodLabel}` : formattedRange;
+};
+
 const getSalaryDisplay = (salary: SalaryResult) => {
   const { advertised, seekSearchRange } = salary;
   const overlap =
-    advertised && seekSearchRange
+    advertised?.period === annualSalaryPeriod && seekSearchRange?.period === annualSalaryPeriod
       ? {
           min: Math.max(advertised.min, seekSearchRange.min),
-          max: Math.min(advertised.max, seekSearchRange.max)
+          max: Math.min(advertised.max, seekSearchRange.max),
+          period: annualSalaryPeriod
         }
       : undefined;
   const range: SalaryRange | undefined = overlap && overlap.min <= overlap.max ? overlap : advertised ?? seekSearchRange;
   const details = [
-    advertised && `Company range: ${getRangeFormat(advertised.min, advertised.max)}`,
-    seekSearchRange && `Seek range: ${getRangeFormat(seekSearchRange.min, seekSearchRange.max)}`,
+    advertised && `Company range: ${formatSalaryRange(advertised)}`,
+    seekSearchRange && `Seek range: ${formatSalaryRange(seekSearchRange)}`,
     advertised && seekSearchRange && overlap && overlap.min > overlap.max ? 'Ranges do not overlap; showing the advertised range.' : undefined
   ]
     .filter(Boolean)
@@ -116,8 +128,8 @@ export const Seek: FC<SeekProps> = ({ anchor, id }) => {
           <span
             className="price"
             title={salaryDisplay.details}
-            aria-label={`${getRangeFormat(salaryDisplay.range.min, salaryDisplay.range.max)}. ${salaryDisplay.details.replace(/\n/g, '. ')}`}>
-            {getRangeFormat(salaryDisplay.range.min, salaryDisplay.range.max)}
+            aria-label={`${formatSalaryRange(salaryDisplay.range)}. ${salaryDisplay.details.replace(/\n/g, '. ')}`}>
+            {formatSalaryRange(salaryDisplay.range)}
           </span>
         ) : (
           <span className="price">{seeking}</span>
